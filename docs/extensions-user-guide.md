@@ -17,10 +17,14 @@ or catalog entry is not a permission grant or a permanent compatibility guarante
 
 ## Manage and update
 
-Use the extension manager to enable, disable or remove an extension and change
-its site access. Zephium checks Store-installed extensions for updates in the
-background. Updates that need additional access wait for review. Extensions
-installed from local files or folders are not updated automatically.
+Use the extension manager to search installed extensions, open **Details** to
+review their permission warnings, current site access and platform limitations,
+and enable, disable or remove them. Change website access from the Details view
+or the extension's **More** menu. The **Options** item opens the extension's own
+settings page when it provides one. Zephium checks Store-installed extensions
+for updates in the background. Updates that need additional access wait for
+review. Extensions installed from local files or folders are not updated
+automatically.
 
 An entry marked **Couldn't start** reports its activation problem. Choose
 **Retry** to attempt activation again. A capacity problem may require

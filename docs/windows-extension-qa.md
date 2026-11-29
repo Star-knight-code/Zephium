@@ -50,8 +50,13 @@ authentication callback URLs. Use disposable accounts for credential tests.
 5. Change All sites to Specific sites with one allowed host. Reload that host
    and another; only the allowed host should receive content scripts. Switch back
    and verify extension settings/sign-in persist.
-6. Open Options in a normal tab. Disable the extension and verify reload is
-   refused. A profile without that enabled install must also refuse its document.
+6. In Extensions, search for an installed extension, open **Details**, and
+   check its site access and limitations are visible. Change All sites to Specific
+   sites from Details, confirm the review reflects the new selection, then restore
+   the original access. Open Options in a normal tab. Verify the exact manifest
+   options page opens once, an unrelated programmatic extension tab is still
+   refused, and disabling the extension prevents reloading its page. A profile
+   without that enabled install must also refuse its document.
 7. Repeat enablement/storage checks in a second profile. Remove from only one,
    reload and restart: it should stay removed there and work in the other.
    Private profiles do not support extensions.

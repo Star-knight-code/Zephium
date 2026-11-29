@@ -32,6 +32,55 @@ struct ExtensionView {
     alive: Rc<Cell<bool>>,
 }
 
+fn extension_tab_request_allowed(
+    user_initiated: bool,
+    exact_options_url: Option<&str>,
+    requested_url: &str,
+) -> bool {
+    match exact_options_url {
+        Some(expected) => expected == requested_url,
+        None => user_initiated,
+    }
+}
+
+#[cfg(test)]
+mod open_request_tests {
+    use super::extension_tab_request_allowed;
+
+    #[test]
+    fn browser_options_command_admits_only_its_exact_url_without_a_webview_gesture() {
+        let options = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html";
+        assert!(extension_tab_request_allowed(false, Some(options), options));
+        assert!(!extension_tab_request_allowed(
+            false,
+            Some(options),
+            "https://example.com/"
+        ));
+        assert!(!extension_tab_request_allowed(
+            true,
+            Some(options),
+            "chrome-extension://abcdefghijklmnopabcdefghijklmnop/other.html"
+        ));
+    }
+
+    #[test]
+    fn other_extension_tabs_still_need_a_user_gesture() {
+        let target = "chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html";
+        assert!(!extension_tab_request_allowed(false, None, target));
+        assert!(extension_tab_request_allowed(true, None, target));
+    }
+}
+
+#[derive(Clone)]
+struct OpenRequest {
+    tab: ItemId,
+    expires: std::time::Instant,
+    remaining: u8,
+    /// Options may be opened by the browser's explicit menu command, which
+    /// does not carry a WebView2 user gesture. Authorize only this exact page.
+    exact_options_url: Option<String>,
+}
+
 #[derive(Default)]
 struct Action {
     recovery: HostRecovery,
@@ -39,7 +88,7 @@ struct Action {
     state: Option<ExtensionActionState>,
     popup: Option<String>,
     native_tab: Option<i64>,
-    open_request: Option<(ItemId, std::time::Instant, u8)>,
+    open_request: Option<OpenRequest>,
 }
 
 #[derive(Default)]
@@ -1051,17 +1100,28 @@ impl super::EngineHost {
         else {
             return;
         };
-        install.action.borrow_mut().open_request = Some((
+        install.action.borrow_mut().open_request = Some(OpenRequest {
             tab,
-            std::time::Instant::now() + std::time::Duration::from_secs(5),
-            8,
-        ));
-        // The existing native adoption path retains Chromium's extension origin
-        // and web_accessible_resources enforcement; this does not serve HTML.
-        let _ = install.bridge.view.evaluate_script(&format!(
-            "chrome.tabs.create({{url:{},active:true}})",
-            json!(url)
-        ));
+            expires: std::time::Instant::now() + std::time::Duration::from_secs(5),
+            remaining: 1,
+            exact_options_url: Some(url.clone()),
+        });
+        // The explicit browser command is the authorization. WebView2 marks
+        // this extension-originated tabs.create as non-user-initiated, so the
+        // adoption callback binds it to this exact options URL for one use.
+        // The existing native adoption path retains extension-origin and
+        // web_accessible_resources enforcement; this does not serve HTML.
+        if install
+            .bridge
+            .view
+            .evaluate_script(&format!(
+                "chrome.tabs.create({{url:{},active:true}})",
+                json!(url)
+            ))
+            .is_err()
+        {
+            install.action.borrow_mut().open_request = None;
+        }
     }
 
     pub(super) fn open_windows_extension_tab(
@@ -1073,8 +1133,7 @@ impl super::EngineHost {
         use std::sync::atomic::Ordering;
         use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsWindowVisible};
         let profile = runtime.profile();
-        if !features.user_initiated
-            || self.windows_view_admission_blocked(profile)
+        if self.windows_view_admission_blocked(profile)
             || self.erasure_tombstones.contains(&profile)
             || self
                 .windows_extensions
@@ -1096,6 +1155,9 @@ impl super::EngineHost {
                 && unsafe { GetForegroundWindow() == popup.window.0 }
         });
         let (source, opener_window) = if let Some(popup) = popup {
+            if !features.user_initiated {
+                return wry::NewWindowResponse::Deny;
+            }
             (popup.tab, popup.window.0)
         } else {
             let Some(install) = self
@@ -1111,12 +1173,23 @@ impl super::EngineHost {
                 return wry::NewWindowResponse::Deny;
             }
             let mut action = install.action.borrow_mut();
-            let Some((tab, expires, remaining)) = action.open_request.as_mut() else {
-                return wry::NewWindowResponse::Deny;
+            let (tab, exhausted) = {
+                let Some(request) = action.open_request.as_mut() else {
+                    return wry::NewWindowResponse::Deny;
+                };
+                if request.expires < std::time::Instant::now()
+                    || request.remaining == 0
+                    || !extension_tab_request_allowed(
+                        features.user_initiated,
+                        request.exact_options_url.as_deref(),
+                        url,
+                    )
+                {
+                    return wry::NewWindowResponse::Deny;
+                }
+                request.remaining -= 1;
+                (request.tab, request.remaining == 0)
             };
-            if *expires < std::time::Instant::now() || *remaining == 0 {
-                return wry::NewWindowResponse::Deny;
-            }
             let Some(owner) = self
                 .extension_browser_surfaces
                 .get(&profile)
@@ -1124,7 +1197,7 @@ impl super::EngineHost {
                     surface
                         .windows()
                         .iter()
-                        .find(|window| window.active() == Some(*tab))
+                        .find(|window| window.active() == Some(tab))
                 })
                 .and_then(|window| self.stages.get(&window.id()))
                 .and_then(|stage| stage.parent_window())
@@ -1134,8 +1207,10 @@ impl super::EngineHost {
             if unsafe { GetForegroundWindow() } != owner {
                 return wry::NewWindowResponse::Deny;
             }
-            *remaining -= 1;
-            (*tab, owner)
+            if exhausted {
+                action.open_request = None;
+            }
+            (tab, owner)
         };
         if self
             .partitions
@@ -1237,11 +1312,12 @@ impl super::EngineHost {
             .native_tab
             .ok_or(ExtensionActionRejection::TabUnavailable)?;
         let Some(url) = action.popup.clone() else {
-            action.open_request = Some((
-                request.tab(),
-                std::time::Instant::now() + std::time::Duration::from_secs(5),
-                8,
-            ));
+            action.open_request = Some(OpenRequest {
+                tab: request.tab(),
+                expires: std::time::Instant::now() + std::time::Duration::from_secs(5),
+                remaining: 8,
+                exact_options_url: None,
+            });
             drop(action);
             install
                 .bridge

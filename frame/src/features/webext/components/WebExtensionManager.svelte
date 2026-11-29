@@ -15,6 +15,14 @@
   import ExtensionRow from "./ExtensionRow.svelte";
 
   let extensions = $derived(webext.list());
+  let query = $state("");
+  let matching = $derived(
+    extensions.filter((extension) =>
+      `${extension.name} ${extension.description} ${extension.id}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    ),
+  );
   let failure = $derived(webext.error());
   let installedIds = $derived(new Set(extensions.map((extension) => extension.id)));
 
@@ -66,11 +74,25 @@
       <h2 class="heading">
         {m.webext_installed()} <span class="count">{extensions.length}</span>
       </h2>
-      <ul class="group">
-        {#each extensions as extension (extension.id)}
-          <ExtensionRow {extension} />
-        {/each}
-      </ul>
+      <label class="search-wrap">
+        <span class="sr-only">{m.webext_search_installed()}</span>
+        <input
+          class="search"
+          type="search"
+          aria-label={m.webext_search_installed()}
+          placeholder={m.webext_search_installed()}
+          bind:value={query}
+        />
+      </label>
+      {#if matching.length > 0}
+        <ul class="group">
+          {#each matching as extension (extension.install_id)}
+            <ExtensionRow {extension} />
+          {/each}
+        </ul>
+      {:else}
+        <p class="no-matches" role="status">{m.webext_no_matches()}</p>
+      {/if}
     {/if}
 
     <h2 class="heading">{IS_WINDOWS ? m.webext_page_title() : m.webext_recommended()}</h2>
@@ -157,6 +179,35 @@
   .count {
     font-weight: 400;
     color: var(--color-faint);
+  }
+
+  .search-wrap {
+    display: block;
+    margin: 0 0 10px;
+  }
+
+  .search {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 36px;
+    padding: 7px 11px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: var(--color-raised);
+    color: var(--color-text);
+    font: inherit;
+  }
+
+  .search:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .no-matches {
+    margin: 0;
+    padding: 18px 10px;
+    color: var(--color-muted);
+    font-size: var(--text-label);
   }
 
   .group {

@@ -54,3 +54,28 @@ test("startup preparation failure becomes visible and retry retains the displaye
   expect(native.retry).toHaveBeenCalledExactlyOnceWith("profile-a", "install-a");
   await expect.element(page.getByText("Version 1.0")).toBeVisible();
 });
+
+test("the installed extension list can be searched by name and filters to matching cards", async () => {
+  const other = {
+    ...extension,
+    install_id: "install-two",
+    id: "another-extension",
+    name: "Tampermonkey",
+  };
+  native.list.mockResolvedValue({ status: "ok", data: [extension, other] });
+  render(WebExtensionManager);
+  await expect.element(page.getByText("Fixture", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Tampermonkey", { exact: true })).toBeVisible();
+  await page.getByRole("searchbox", { name: "Search installed extensions" }).fill("tAmPeR");
+  await expect.element(page.getByText("Tampermonkey", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Fixture", { exact: true })).not.toBeInTheDocument();
+});
+
+test("an unmatched search reports an empty result", async () => {
+  native.list.mockResolvedValue({ status: "ok", data: [extension] });
+  render(WebExtensionManager);
+  await page.getByRole("searchbox", { name: "Search installed extensions" }).fill("missing");
+  await expect
+    .element(page.getByRole("status"))
+    .toHaveTextContent("No extensions match your search.");
+});

@@ -13,6 +13,7 @@
   let { extension }: { extension: WebExtensionView } = $props();
   let removing = $state(false);
   let editingSites = $state(false);
+  let showingDetails = $state(false);
 
   let access = $derived(
     extension.access === "click"
@@ -24,15 +25,11 @@
         : m.webext_access_all_short(),
   );
 
-  let entries = $derived<MenuEntry[]>([
-    ...(extension.has_options && extension.enabled
-      ? [{ kind: "item" as const, id: "options", label: m.webext_options() }]
-      : []),
-    ...(extension.site_scoped
+  let siteEntries = $derived<MenuEntry[]>(
+    extension.site_scoped
       ? [
-          { kind: "heading" as const, label: m.webext_site_access() },
           {
-            kind: "item" as const,
+            kind: "item",
             id: "all",
             label: m.webext_access_all(),
             checked: extension.access === "all",
@@ -48,11 +45,23 @@
               ]
             : []),
           {
-            kind: "item" as const,
+            kind: "item",
             id: "sites",
             label: m.webext_access_sites(),
             checked: extension.access === "sites",
           },
+        ]
+      : [],
+  );
+
+  let entries = $derived<MenuEntry[]>([
+    ...(extension.has_options && extension.enabled
+      ? [{ kind: "item" as const, id: "options", label: m.webext_options() }]
+      : []),
+    ...(siteEntries.length > 0
+      ? [
+          { kind: "heading" as const, label: m.webext_site_access() },
+          ...siteEntries,
           { kind: "separator" as const },
         ]
       : []),
@@ -130,6 +139,57 @@
       {#snippet trigger()}<Icon icon={MoreHorizontalIcon} size={16} />{/snippet}
     </Menu>
   </div>
+
+  <div class="details-control">
+    <button
+      type="button"
+      class="inline"
+      aria-expanded={showingDetails}
+      aria-controls={`extension-details-${extension.install_id}`}
+      onclick={() => (showingDetails = !showingDetails)}>{m.webext_details()}</button
+    >
+  </div>
+
+  {#if showingDetails}
+    <section
+      class="details"
+      id={`extension-details-${extension.install_id}`}
+      aria-label={`${extension.name} ${m.webext_details()}`}
+    >
+      {#if extension.description}<p class="description">{extension.description}</p>{/if}
+      {#if extension.site_scoped}
+        <h3>{m.webext_site_access()}</h3>
+        <p>
+          {access}{#if extension.access === "sites" && extension.sites.length > 0}: {extension.sites.join(
+              ", ",
+            )}{/if}
+        </p>
+        {#if extension.enabled}
+          <Menu
+            label={m.webext_site_access()}
+            entries={siteEntries}
+            triggerClass="details-access"
+            align="start"
+            onselect={select}
+          >
+            {#snippet trigger()}{m.webext_site_access()}{/snippet}
+          </Menu>
+        {/if}
+      {/if}
+      {#if extension.warnings.length > 0}
+        <h3>{m.webext_permissions_requested()}</h3>
+        <ul>
+          {#each extension.warnings as warning (warning)}<li>{warning}</li>{/each}
+        </ul>
+      {/if}
+      {#if extension.limitations.length > 0}
+        <h3>{m.webext_limits_short()}</h3>
+        <ul>
+          {#each extension.limitations as limitation (limitation)}<li>{limitation}</li>{/each}
+        </ul>
+      {/if}
+    </section>
+  {/if}
 
   {#if removing}
     <div
@@ -275,6 +335,58 @@
   .line :global(.more[data-state="open"]) {
     background: var(--row-active);
     color: var(--color-text);
+  }
+
+  .details-control {
+    padding: 0 12px 9px 52px;
+  }
+
+  .details {
+    margin: 0 12px 12px 52px;
+    padding: 12px 14px;
+    border-radius: var(--radius-panel);
+    background: var(--color-fill);
+    color: var(--color-muted);
+    font-size: var(--text-label);
+    line-height: 1.5;
+  }
+
+  .details :global(.details-access) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    margin-top: 7px;
+    padding-inline: 9px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control-compact);
+    background: var(--color-raised);
+    color: var(--color-text);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .details h3 {
+    margin: 10px 0 3px;
+    font-size: var(--text-label);
+    font-weight: 600;
+    color: var(--color-text);
+  }
+
+  .details h3:first-child {
+    margin-top: 0;
+  }
+
+  .details p,
+  .details ul {
+    margin: 0;
+  }
+
+  .details ul {
+    padding-inline-start: 18px;
+  }
+
+  .details .description {
+    color: var(--color-muted);
   }
 
   .confirm {

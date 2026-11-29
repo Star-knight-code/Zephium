@@ -101,3 +101,30 @@ test("specific sites are edited in place and saved as the user typed them", asyn
     "github.com",
   ]);
 });
+
+test("Details expands requested permissions, site access, and limitations", async () => {
+  render(ExtensionRow, {
+    extension: extension({
+      access: "sites",
+      sites: ["example.com"],
+      warnings: ["Read and change your data on example.com"],
+      limitations: ["Can't talk to apps on your computer (native messaging)"],
+    }),
+  });
+  await userEvent.click(page.getByRole("button", { name: "Details" }));
+  await expect.element(page.getByRole("heading", { name: "Site access" })).toBeVisible();
+  await expect.element(page.getByText("1 site: example.com", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Site access" })).toBeVisible();
+  await expect.element(page.getByText("Permission warnings", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Read and change your data on example.com")).toBeVisible();
+  await expect
+    .element(page.getByText("Can't talk to apps on your computer (native messaging)"))
+    .toBeVisible();
+});
+
+test("the Options item calls the extension options action", async () => {
+  render(ExtensionRow, { extension: extension() });
+  await userEvent.click(page.getByRole("button", { name: "More for Dark Reader" }));
+  await userEvent.click(page.getByRole("menuitem", { name: "Options" }));
+  expect(actions.openOptions).toHaveBeenCalledExactlyOnceWith("eimadpbcbfnmbkopoojfekhnkhdbieeh");
+});
